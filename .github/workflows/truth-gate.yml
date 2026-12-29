@@ -6,34 +6,52 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: truth-gate-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify-deployment:
     runs-on: ubuntu-latest
-    
+    timeout-minutes: 10
+
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
-      
+        uses: actions/checkout@v4
+
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '20'
           cache: 'npm'
-      
+
       - name: Install dependencies
         run: npm ci
-      
+
+      - name: Run unit tests
+        run: npm test
+
       - name: Run Truth Gate
-        run: npm run gate
         env:
           NODE_ENV: ${{ secrets.NODE_ENV || 'production' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           API_ENDPOINT: ${{ secrets.API_ENDPOINT }}
-      
+        run: |
+          if [ -z "${DATABASE_URL:-}" ] || [ -z "${API_ENDPOINT:-}" ]; then
+            echo "Skipping live Truth Gate connectivity check: DATABASE_URL and/or API_ENDPOINT secrets are not configured."
+            echo '{"status":"skipped","reason":"DATABASE_URL or API_ENDPOINT not configured"}' > verification-report.json
+            exit 0
+          fi
+          npm run gate
+
       - name: Upload verification report
         if: always()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: truth-gate-report
           path: verification-report.json
+          if-no-files-found: warn
           retention-days: 30
